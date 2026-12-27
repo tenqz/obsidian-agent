@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vault chat · Obsidian MCP</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #f7f6f1; --panel: #fffefa; --ink: #202921; --muted: #526055;
+      --line: #c9cfc5; --green: #245c42; --pale: #e4eee3; --focus: #155e9b;
+      font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+      color: var(--ink); background: var(--paper);
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body, h1, h2, p, pre, ol { margin: 0; }
+    button, select, input { font: inherit; color: inherit; }
+    button, select, summary { cursor: pointer; }
+    button:disabled, select:disabled, input:disabled { cursor: default; opacity: .7; }
+    :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+    .frame { width: min(96%, 76rem); margin-inline: auto; }
+    header { border-block-end: 1px solid var(--line); background: var(--panel); }
+    .top { min-height: 4.3rem; display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+    .name { display: flex; align-items: center; gap: .7rem; }
+    .mark { width: 1.8rem; height: 1.8rem; display: grid; place-content: center; border-radius: .45rem; background: var(--green); }
+    .mark::before, .mark::after { content: ""; width: .9rem; height: .2rem; background: white; }
+    .mark::after { width: .62rem; margin-block-start: .2rem; }
+    h1 { font: 650 1.65rem/1.1 Georgia, serif; letter-spacing: -.025em; }
+    h2 { font: 650 1.28rem/1.3 Georgia, serif; }
+    #connection { font-size: .9rem; color: var(--muted); }
+    #connection::before { content: ""; display: inline-block; vertical-align: .08rem; margin-inline-end: .4rem; width: .55rem; height: .55rem; border-radius: 50%; background: var(--line); }
+    #connection[data-ready="true"]::before { background: var(--green); }
+    main { padding-block: 1.25rem; display: grid; grid-template-columns: minmax(0, 1.38fr) minmax(0, 1fr); gap: 1rem; }
+    .panel { background: var(--panel); border: 1px solid var(--line); border-radius: .7rem; min-width: 0; overflow: hidden; }
+    .panel-head { padding: .8rem 1rem; border-block-end: 1px solid var(--line); display: flex; min-height: 3.8rem; align-items: center; justify-content: space-between; gap: .6rem; }
+    .chat { display: flex; flex-direction: column; block-size: clamp(29rem, calc(100dvh - 7rem), 43rem); }
+    .conversation { flex: 1; min-height: 0; overflow: auto; padding: 1rem; }
+    .empty { color: var(--muted); max-width: 32ch; }
+    .starter { margin-block-start: .75rem; padding: .55rem .85rem; border-radius: .45rem; border: 1px solid var(--line); background: var(--panel); color: var(--green); }
+    #log { list-style: none; padding: 0; display: grid; gap: .65rem; }
+    .turn { padding: .1rem 0 .1rem .7rem; border-inline-start: 3px solid var(--line); }
+    .turn.user { border-color: #58936e; }
+    .attribution { color: var(--muted); font: 650 .77rem/1.3 ui-monospace, Consolas, monospace; }
+    .turn.user .attribution { color: var(--green); }
+    .turn p { margin-block-start: .14rem; font-size: clamp(1.02rem, 1.8vw, 1.19rem); white-space: pre-line; overflow-wrap: anywhere; }
+    .matches { list-style: none; margin: .2rem 0 0; padding: 0; }
+    .matches button { padding: .12rem 0; background: none; border: 0; color: var(--green); text-decoration: underline; font-size: 1rem; text-align: start; overflow-wrap: anywhere; }
+    form { padding: .9rem 1rem; border-block-start: 1px solid var(--line); background: #f8faf5; }
+    label { display: block; font-size: .82rem; font-weight: 650; color: var(--muted); margin-block-end: .35rem; }
+    .composer { display: flex; align-items: stretch; gap: .5rem; }
+    input { flex: 1; min-width: 0; padding: .65rem .7rem; border: 1px solid #87978b; border-radius: .45rem; background: var(--panel); }
+    input::placeholder { color: #647166; }
+    .send { min-width: 4.7rem; border-radius: .45rem; border: none; padding-inline: .7rem; font-weight: 650; background: var(--green); color: white; }
+    .note { align-self: stretch; display: flex; flex-direction: column; }
+    .note select { min-width: 0; max-width: 60%; padding: .4rem .55rem; border: 1px solid var(--line); border-radius: .4rem; background: var(--paper); font-size: .88rem; }
+    .note-content { padding: 1.35rem 1rem; }
+    .note pre { padding-inline-start: .85rem; border-inline-start: 3px solid #af7753; white-space: pre-wrap; overflow-wrap: anywhere; font: 1.19rem/1.6 ui-monospace, Consolas, monospace; color: #413025; }
+    .note .md-title { font-weight: 700; }
+    details { position: relative; }
+    summary { font-size: .9rem; color: var(--green); }
+    .help { position: absolute; z-index: 1; inset-inline-end: 0; top: 1.85rem; width: min(18rem, 76vw); padding: .7rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--panel); box-shadow: 0 4px 16px #20292118; }
+    .help button { display: block; width: 100%; padding: .55rem .4rem; background: none; border: 0; border-radius: .25rem; text-align: start; font-size: .9rem; }
+    .help button:hover, .starter:hover { background: var(--pale); }
+    nav { display: none; }
+    [hidden] { display: none !important; }
+    @media (max-width: 46rem) {
+      .frame { width: calc(100% - 1.4rem); }
+      .top { flex-wrap: wrap; padding-block: .65rem; min-height: auto; }
+      h1 { font-size: 1.4rem; }
+      nav { display: flex; gap: .75rem; }
+      nav a { color: var(--green); }
+      main { grid-template-columns: minmax(0, 1fr); padding-block: .7rem; gap: .7rem; }
+      .chat { block-size: min(38rem, 74dvh); min-block-size: 19rem; }
+      .note { min-height: 12rem; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="frame top">
+      <div class="name"><span class="mark" aria-hidden="true"></span><h1>Vault chat</h1></div>
+      <nav aria-label="Panels"><a href="#chat">Chat</a><a href="#note">Note</a></nav>
+      <span id="connection" role="status">Connecting to MCP…</span>
+    </div>
+  </header>
+  <main class="frame">
+    <section class="panel chat" id="chat" aria-labelledby="chat-title" tabindex="-1">
+      <div class="panel-head">
+        <h2 id="chat-title">Conversation</h2>
+        <details id="commands">
+          <summary>Commands</summary>
+          <div class="help">
+            <button type="button" data-command="Create Moon log">Create a note</button>
+            <button type="button" data-command="Add Europa has an icy surface. #astronomy/moons to Moon log">Add text to a note</button>
+            <button type="button" data-command="Read Moon log">Read a note</button>
+            <button type="button" data-command="Find #astronomy">Find notes by tag</button>
+          </div>
+        </details>
+      </div>
+      <div class="conversation" id="history">
+        <div id="start">
+          <p class="empty">Create a note to start a conversation with the local vault.</p>
+          <button type="button" class="starter" data-command="Create a note called Moon log">Create a note called Moon log</button>
+        </div>
+        <ol id="log" role="log" aria-live="polite" aria-label="Messages"></ol>
+      </div>
+      <form id="composer">
+        <label for="message">Message</label>
+        <div class="composer">
+          <input id="message" name="message" autocomplete="off" maxlength="2000" placeholder="Create, edit, read or find a note" required>
+          <button type="submit" class="send" id="send">Send</button>
+        </div>
+      </form>
+    </section>
+    <section class="panel note" id="note" aria-labelledby="note-title" tabindex="-1">
+      <div class="panel-head">
+        <h2 id="note-title">Markdown note</h2>
+        <select id="files" aria-label="Read a note" disabled><option>No notes</option></select>
+      </div>
+      <div class="note-content">
+        <p class="empty" id="empty-note">The note you create or open will appear here.</p>
+        <pre id="content" aria-label="Markdown content" hidden></pre>
+      </div>
+    </section>
+  </main>
+  <script>
+    const form = document.querySelector("#composer");
+    const message = document.querySelector("#message");
+    const send = document.querySelector("#send");
+    const files = document.querySelector("#files");
+    const connection = document.querySelector("#connection");
+    const historyPanel = document.querySelector("#history");
+    let busy = false;
+    let paths = [];
+
+    function showState(data) {
+      paths = data.notes;
+      files.replaceChildren();
+      if (!paths.length) files.add(new Option("No notes", ""));
+      for (const path of paths) files.add(new Option(path, path));
+      files.disabled = busy || paths.length === 0;
+      const preview = data.preview;
+      if (preview) files.value = preview.path;
+      const content = document.querySelector("#content");
+      content.replaceChildren();
+      if (preview) {
+        const [title, ...lines] = preview.content.split("\n");
+        const heading = document.createElement("span");
+        if (title.startsWith("# ")) heading.className = "md-title";
+        heading.textContent = title;
+        content.append(heading);
+        if (lines.length) content.append("\n" + lines.join("\n"));
+      }
+      content.hidden = !preview;
+      document.querySelector("#empty-note").hidden = Boolean(preview);
+    }
+
+    function addMessage(author, text, isUser, matches = []) {
+      document.querySelector("#start").hidden = true;
+      const item = document.createElement("li");
+      item.className = isUser ? "turn user" : "turn";
+      const byline = document.createElement("span");
+      byline.className = "attribution";
+      byline.textContent = author;
+      const body = document.createElement("p");
+      body.textContent = text;
+      item.append(byline, body);
+      if (matches.length) {
+        const list = document.createElement("ul");
+        list.className = "matches";
+        list.setAttribute("aria-label", "Matching notes");
+        for (const path of matches) {
+          const entry = document.createElement("li");
+          const open = document.createElement("button");
+          open.type = "button";
+          open.textContent = path;
+          open.addEventListener("click", () => submit("Read " + path));
+          entry.append(open);
+          list.append(entry);
+        }
+        item.append(list);
+      }
+      document.querySelector("#log").append(item);
+      historyPanel.scrollTop = historyPanel.scrollHeight;
+    }
+
+    function setBusy(value) {
+      busy = value;
+      send.disabled = busy;
+      files.disabled = busy || paths.length === 0;
+      send.textContent = busy ? "Sending…" : "Send";
+    }
+
+    async function submit(text) {
+      const command = text.trim();
+      if (!command || busy) return;
+      setBusy(true);
+      addMessage("You", command, true);
+      message.value = "";
+      try {
+        const response = await fetch("/api/chat", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({message: command}),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "The server could not complete this command.");
+        showState(data);
+        addMessage("MCP · " + data.tool, data.reply, false, data.matches || []);
+        connection.textContent = "Local MCP connected";
+        connection.dataset.ready = "true";
+      } catch (error) {
+        addMessage("Local client", error.message, false);
+        if (!message.value) message.value = command;
+      } finally {
+        setBusy(false);
+        message.focus({preventScroll: true});
+      }
+    }
+
+    form.addEventListener("submit", event => { event.preventDefault(); submit(message.value); });
+    files.addEventListener("change", () => { if (files.value) submit("Read " + files.value); });
+    const commands = document.querySelector("#commands");
+    commands.addEventListener("keydown", event => {
+      if (event.key === "Escape" && commands.open) {
+        commands.open = false;
+        commands.querySelector("summary").focus();
+      }
+    });
+    for (const button of document.querySelectorAll("[data-command]")) {
+      button.addEventListener("click", () => {
+        message.value = button.dataset.command;
+        commands.open = false;
+        message.focus();
+      });
+    }
+    setBusy(true);
+    fetch("/api/state").then(response => {
+      if (!response.ok) throw new Error("Vault state unavailable");
+      return response.json();
+    }).then(data => {
+      showState(data);
+      connection.textContent = "Local MCP connected";
+      connection.dataset.ready = "true";
+    }).catch(() => {
+      connection.textContent = "Connection unavailable";
+    }).finally(() => setBusy(false));
+  </script>
+</body>
+</html>
