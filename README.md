@@ -6,6 +6,19 @@ Connect an MCP client to an Obsidian vault. Read notes, follow incoming wikilink
 [![Tests](https://github.com/tenqz/obsidian-agent/actions/workflows/tests.yml/badge.svg)](https://github.com/tenqz/obsidian-agent/actions/workflows/tests.yml)
 [![MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
+## Try it with two sample notes
+
+From the repository root, with Python 3.12+ in a virtual environment:
+
+```bash
+python -m pip install .
+python examples/demo.py
+```
+
+![The demo discovers the protected MCP resource, authenticates with a temporary issuer and finds a tagged note and a backlink](docs/assets/demo.gif)
+
+The demo creates its own temporary vault and signing key. An official MCP client calls the actual Streamable HTTP app in process. You can try it offline, before choosing a vault or configuring an identity provider.
+
 ## Use your own vault
 
 **Local clients.** Start the server over stdio and set `VAULT_PATH` to the directory you want to share. For a container, build the image from this checkout:
@@ -48,7 +61,7 @@ All paths are relative to the vault you configured. The tools work with your exi
 | `vault_backlinks(path)` | Notes and line numbers that link to the specified note with Obsidian wikilinks. |
 | `vault_write(path, content)` | Creates a note or replaces its entire contents. |
 
-For example, ask your client to find notes tagged `#astronomy`, then list the notes that link to one of the returned paths.
+For example, ask your client to find notes tagged `#astronomy`, then list the notes that link to one of the returned paths. The two-note demo uses the same calls.
 
 ## Development
 
