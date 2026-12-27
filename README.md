@@ -19,7 +19,7 @@ python examples/codex_vault.py
 
 ![A real Codex session reads Telescope night.md via MCP, finds the 20:45–22:00 window, and saves an observing plan to the file](docs/assets/codex-vault.gif)
 
-The GIF pairs the recorded model conversation and MCP calls with the Markdown file before and after the write. The example creates a temporary vault, contacts OpenAI through your Codex login, then prints the file from disk. Pass your own question as an argument to `examples/codex_vault.py` to try a different request.
+The GIF shows the saved conversation in the official Codex terminal interface alongside the MCP calls and the Markdown on disk. The example creates a temporary vault, contacts OpenAI through your Codex login, then prints the file from disk. Pass your own question as an argument to `examples/codex_vault.py` to try a different request.
 
 ## Use your own vault
 
