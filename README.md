@@ -6,18 +6,20 @@ Connect an MCP client to an Obsidian vault. Read notes, follow incoming wikilink
 [![Tests](https://github.com/tenqz/obsidian-agent/actions/workflows/tests.yml/badge.svg)](https://github.com/tenqz/obsidian-agent/actions/workflows/tests.yml)
 [![MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-## Try it with two sample notes
+## Manage a note from a chat window
 
 From the repository root, with Python 3.12+ in a virtual environment:
 
 ```bash
 python -m pip install .
-python examples/demo.py
+python examples/chat_demo.py
 ```
 
-![The demo discovers the protected MCP resource, authenticates with a temporary issuer and finds a tagged note and a backlink](docs/assets/demo.gif)
+Open [the local chat](http://127.0.0.1:8765/). Type **Create a note called Moon log**, then **Add Europa has an icy surface. #astronomy/moons to Moon log**. The note pane shows the Markdown file the server actually wrote. Try **Find #astronomy** to find it again.
 
-The demo creates its own temporary vault and signing key. An official MCP client calls the actual Streamable HTTP app in process. You can try it offline, before choosing a vault or configuring an identity provider.
+![A user creates Moon log in chat, adds a tagged observation, and finds the updated note beside the conversation](docs/assets/chat-demo.gif)
+
+This offline example is a local chat client with four commands: create, add, read and find. It calls the real MCP server over stdio. Notes belong to a temporary vault that is removed when you stop the demo. To use a model with your own notes, connect your preferred MCP client below.
 
 ## Use your own vault
 
@@ -45,6 +47,8 @@ In the MCP client's configuration, replace `/absolute/path/to/vault` with that d
 ```
 
 **ChatGPT and remote MCP clients.** Serve the Streamable HTTP endpoint at your public HTTPS URL ending in `/mcp`. Your OAuth provider signs users in and issues access tokens. The vault server publishes discovery metadata, checks the token and enforces the configured vault owner and scopes. Follow the [OpenAI connection and migration guide](docs/openai-auth.md) to register your client, set the resource audience and start the server.
+
+To try discovery and authentication offline, run `python examples/demo.py` from the same environment. It uses a temporary issuer, an official MCP client and two sample notes. [Watch the protocol walkthrough](docs/assets/demo.gif).
 
 ## Tools
 
