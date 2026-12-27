@@ -7,7 +7,7 @@ from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any
 
-from app.vault.markdown import WIKILINK, frontmatter, prose
+from app.vault.markdown import WIKILINK, frontmatter, normalized_tag, note_tags, prose
 
 
 class VaultService:
@@ -167,6 +167,21 @@ class VaultService:
                     })
         matches.sort(key=lambda hit: (hit["path"], hit["line"]))
         return {"path": target.relative_to(base).as_posix(), "matches": matches}
+
+    def find_by_tag(self, tag: str) -> dict[str, Any]:
+        """Find notes with a matching inline or YAML tag, including its descendants."""
+        requested = normalized_tag(tag)
+        prefix = requested + "/"
+        base = Path(self.vault_path).resolve()
+        files = []
+        for note in self._markdown_files(base):
+            try:
+                lines = note.read_text(encoding="utf-8").splitlines()
+            except (UnicodeDecodeError, PermissionError, FileNotFoundError):
+                continue
+            if any(value == requested or value.startswith(prefix) for value in note_tags(lines)):
+                files.append(note.relative_to(base).as_posix())
+        return {"tag": requested, "files": sorted(files)}
 
     def _ensure_dir(self, path: Path) -> None:
         """Ensure `path` exists and is a directory.

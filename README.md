@@ -1,6 +1,6 @@
 <h1 align="center">Obsidian MCP Server</h1>
 
-Connect an MCP client to an Obsidian vault. Read notes, follow incoming wikilinks and write Markdown through the same interface.
+Connect an MCP client to an Obsidian vault. Read notes, follow incoming wikilinks, find notes by tag and write Markdown through the same interface.
 
 [![Lint](https://github.com/tenqz/obsidian-agent/actions/workflows/lint.yml/badge.svg)](https://github.com/tenqz/obsidian-agent/actions/workflows/lint.yml)
 [![Tests](https://github.com/tenqz/obsidian-agent/actions/workflows/tests.yml/badge.svg)](https://github.com/tenqz/obsidian-agent/actions/workflows/tests.yml)
@@ -44,8 +44,11 @@ All paths are relative to the vault you configured. The tools work with your exi
 | `vault_read(path)` | The contents of one Markdown file. |
 | `vault_search(query, case_sensitive=False)` | Matching lines with their relative paths and line numbers. |
 | `vault_glob(pattern)` | Files and directories matching a pattern such as `**/*.md`. |
+| `vault_find_by_tag(tag)` | Paths of notes with a matching tag. A parent such as `astronomy` includes `astronomy/moons`. |
 | `vault_backlinks(path)` | Notes and line numbers that link to the specified note with Obsidian wikilinks. |
 | `vault_write(path, content)` | Creates a note or replaces its entire contents. |
+
+For example, ask your client to find notes tagged `#astronomy`, then list the notes that link to one of the returned paths.
 
 ## Development
 

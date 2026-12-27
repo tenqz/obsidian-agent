@@ -149,6 +149,14 @@ def vault_backlinks(path: str) -> dict[str, Any]:
         raise ValueError(_safe_error_message(exc)) from None
 
 
+def vault_find_by_tag(tag: str) -> dict[str, Any]:
+    """Find notes with a tag or its nested tags in Markdown or frontmatter."""
+    try:
+        return _get_vault_service().find_by_tag(tag)
+    except Exception as exc:
+        raise ValueError(_safe_error_message(exc)) from None
+
+
 TOOLS: dict[Callable[..., Any], str] = {
     vault_ls: READ_SCOPE,
     vault_read: READ_SCOPE,
@@ -157,6 +165,7 @@ TOOLS: dict[Callable[..., Any], str] = {
     vault_tree: READ_SCOPE,
     vault_search: READ_SCOPE,
     vault_backlinks: READ_SCOPE,
+    vault_find_by_tag: READ_SCOPE,
 }
 
 

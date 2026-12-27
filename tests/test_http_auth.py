@@ -100,6 +100,14 @@ def test_legacy_token_endpoint_is_retired(client: TestClient) -> None:
     assert client.post("/oauth/token").status_code == 404
 
 
+def test_owner_can_find_tags(
+    client: TestClient, signing_key: rsa.RSAPrivateKey, tmp_path: Path
+) -> None:
+    (tmp_path / "tagged.md").write_text("#example/topic", encoding="utf-8")
+    result = call_tool(client, access_token(signing_key), "vault_find_by_tag", {"tag": "example"})
+    assert result["structuredContent"]["files"] == ["tagged.md"]
+
+
 def test_owner_can_find_backlinks(
     client: TestClient, signing_key: rsa.RSAPrivateKey, tmp_path: Path
 ) -> None:
