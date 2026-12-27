@@ -37,3 +37,22 @@ def test_duplicate_basenames_require_a_unique_destination(tmp_path: Path) -> Non
     ]
     with pytest.raises(FileNotFoundError):
         vault.backlinks("Missing.md")
+
+
+def test_backlinks_in_properties_tables_and_lists(tmp_path: Path) -> None:
+    vault = VaultService(str(tmp_path))
+    vault.write("Estuary/Reed.md", "# Reed")
+    lines = [
+        "---", "related: '[[Estuary/Reed]]'",
+        'plants: ["[[Reed|plant]]", "[[Reed]]"]', "notes:",
+        '  - "[[Reed#Stem]]"  # [[Reed]]', '  - "example" # [[Reed]]', "---",
+        "| Plant |", "| --- |", r"| [[Estuary/Reed\|marsh reed]] |", "",
+        "- Survey", "    - [[Reed]]", "",
+        "          [[Reed]]", "", "    - More examples", "", "      ```md",
+        "      [[Reed]]", "      ```",
+    ]
+    vault.write("Field sheet.md", "\n".join(lines))
+    assert vault.backlinks("Estuary/Reed.md")["matches"] == [
+        {"path": "Field sheet.md", "line": n, "content": lines[n - 1].strip()}
+        for n in (2, 3, 5, 10, 13)
+    ]

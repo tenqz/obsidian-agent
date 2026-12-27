@@ -5,8 +5,10 @@ import unicodedata
 from collections.abc import Iterator
 
 import yaml
+from markdown_it import MarkdownIt
+from yaml.nodes import MappingNode, ScalarNode, SequenceNode
 
-FENCE = re.compile(r"^(?: {0,3}>[ \t]?)* {0,3}(`{3,}|~{3,})(.*)$")
+BLOCKS = MarkdownIt("commonmark").disable("inline")
 CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)", re.DOTALL)
 WIKILINK = re.compile(r"(?<!\\)\[\[([^\[\]\n]+)\]\]")
 INLINE_HASH = re.compile(r"(?<![\w/#\\])#")
@@ -23,32 +25,49 @@ def frontmatter(lines: list[str]) -> tuple[str, int]:
 
 def prose(lines: list[str], start: int) -> Iterator[tuple[int, str]]:
     """Yield visible Markdown text, skipping frontmatter and code."""
-    fence = ""
-    visible = []
-    for line in lines[start:]:
-        marker = FENCE.match(line)
-        if fence:
-            if marker and marker[1].startswith(fence) and not marker[2].strip():
-                fence = ""
-            visible.append("")
-        elif marker:
-            fence = marker[1]
-            visible.append("")
-        elif line.startswith(("    ", "\t")):
-            visible.append("")
-        else:
-            visible.append(line)
+    for token in BLOCKS.parse("\n".join(lines[start:])):
+        # Paragraphs in nested lists are inline tokens. Fenced and indented
+        # code blocks have their own token types, including inside list items.
+        if token.type != "inline" or token.map is None:
+            continue
+        first, end = token.map
+        block = "\n".join(lines[start + first:start + end])
+        masked = CODE_SPAN.sub(lambda span: " " + "\n" * span[0].count("\n"), block)
+        yield from enumerate(masked.split("\n"), start + first + 1)
 
-    # Code spans can use several backticks and span adjacent lines. Keep their
-    # newlines so matching links still refer to the original source location.
-    masked = re.sub(
-        r"[^\n]+(?:\n[^\n]+)*",
-        lambda block: CODE_SPAN.sub(
-            lambda span: " " + "\n" * span[0].count("\n"), block[0]
-        ),
-        "\n".join(visible),
-    )
-    yield from enumerate(masked.split("\n"), start + 1)
+
+def _property_links(header: str) -> Iterator[tuple[int, str]]:
+    """Read linked text and list properties, using YAML marks to exclude comments."""
+    try:
+        root = yaml.compose(header, Loader=yaml.BaseLoader)
+    except (yaml.YAMLError, RecursionError):
+        return
+    if not isinstance(root, MappingNode):
+        return
+    lines = header.splitlines()
+    for key, value in root.value:
+        if not isinstance(key, ScalarNode) or key.value in {"aliases", "tags", "cssclasses"}:
+            continue
+        values = value.value if isinstance(value, SequenceNode) else [value]
+        for item in values:
+            if not isinstance(item, ScalarNode) or "[[" not in item.value:
+                continue
+            start, end = item.start_mark, item.end_mark
+            for index in range(start.line, min(end.line + 1, len(lines))):
+                first = start.column if index == start.line else 0
+                last = end.column if index == end.line else len(lines[index])
+                for match in WIKILINK.finditer(lines[index][first:last]):
+                    # The YAML header starts on the second physical line.
+                    yield index + 2, match[1]
+
+
+def wikilinks(lines: list[str]) -> Iterator[tuple[int, str]]:
+    header, start = frontmatter(lines)
+    if header:
+        yield from _property_links(header)
+    for number, line in prose(lines, start):
+        for match in WIKILINK.finditer(line):
+            yield number, match[1]
 
 
 def _tag_char(char: str) -> bool:

@@ -37,3 +37,15 @@ def test_search_ignores_code_and_heading_references(tmp_path: Path) -> None:
     for invalid in ["", "#", "#1984", "two words", "a//b"]:
         with pytest.raises(ValueError):
             vault.find_by_tag(invalid)
+
+
+def test_tags_in_list_items_and_their_code_blocks(tmp_path: Path) -> None:
+    vault = VaultService(str(tmp_path))
+    vault.write("Greenhouse.md", "\n".join([
+        "- Beds", "    - Seed tray #nursery/herbs", "      Continued #plants", "",
+        "          #example_code", "", "    - Another tray", "",
+        "      ```md", "      #example_code", "      ```",
+    ]))
+    assert vault.find_by_tag("nursery")["files"] == ["Greenhouse.md"]
+    assert vault.find_by_tag("plants")["files"] == ["Greenhouse.md"]
+    assert vault.find_by_tag("example_code")["files"] == []

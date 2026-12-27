@@ -27,6 +27,7 @@ classifiers = [
 Issues = "https://github.com/tenqz/obsidian-agent/issues"
 
 [tool.poetry.dependencies]
+markdown-it-py = ">=4.4.0,<5"
 python = "^3.12"
 mcp = ">=1.30.0,<2"
 uvicorn = ">=0.31,<1"

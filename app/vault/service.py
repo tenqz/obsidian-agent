@@ -7,7 +7,7 @@ from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any
 
-from app.vault.markdown import WIKILINK, frontmatter, normalized_tag, note_tags, prose
+from app.vault.markdown import normalized_tag, note_tags, wikilinks
 
 
 class VaultService:
@@ -128,7 +128,7 @@ class VaultService:
             names[note.name.casefold()].append(note)
 
         def linked_note(source: Path, raw: str) -> Path | None:
-            name = raw.partition("|")[0].partition("#")[0].strip()
+            name = raw.replace(r"\|", "|", 1).partition("|")[0].partition("#")[0].strip()
             if not name or name.startswith("/") or "\\" in name:
                 return None
             if not name.casefold().endswith(".md"):
@@ -157,14 +157,14 @@ class VaultService:
                 lines = source.read_text(encoding="utf-8").splitlines()
             except (UnicodeDecodeError, PermissionError, FileNotFoundError):
                 continue
-            _, start = frontmatter(lines)
-            for number, line in prose(lines, start):
-                if any(linked_note(source, m[1]) == target for m in WIKILINK.finditer(line)):
-                    matches.append({
-                        "path": source.relative_to(base).as_posix(),
-                        "line": number,
-                        "content": lines[number - 1].strip(),
-                    })
+            matching_lines = {number for number, raw in wikilinks(lines)
+                              if linked_note(source, raw) == target}
+            for number in matching_lines:
+                matches.append({
+                    "path": source.relative_to(base).as_posix(),
+                    "line": number,
+                    "content": lines[number - 1].strip(),
+                })
         matches.sort(key=lambda hit: (hit["path"], hit["line"]))
         return {"path": target.relative_to(base).as_posix(), "matches": matches}
 
