@@ -18,23 +18,23 @@ def vault_path(tmp_path_factory: TempPathFactory) -> Path:
     """Create a temporary vault directory for testing."""
     vault = tmp_path_factory.mktemp("vault")
     (vault / "note.md").write_text("# Test Note\n\nContent here.")
-    (vault / "Daily").mkdir()
-    (vault / "Daily" / "2026-01-17.md").write_text("# Daily Note")
-    (vault / "Daily" / "2026-01-18.md").write_text("# Daily Note 2")
-    (vault / "Daily" / "2025-12-31.md").write_text("# Old Daily Note")
-    (vault / "Projects").mkdir()
-    (vault / "Projects" / "project1.md").write_text("# Project 1")
-    (vault / "Projects" / "project2.md").write_text("# Project 2")
-    (vault / "Projects" / "SubProject").mkdir()
-    (vault / "Projects" / "SubProject" / "sub.md").write_text("# Sub Project")
-    (vault / "CafeNotes").mkdir()
-    (vault / "CafeNotes" / "2025").mkdir()
-    (vault / "CafeNotes" / "2025" / "01-01.md").write_text("# New Year")
-    (vault / "CafeNotes" / "2025" / "01-02.md").write_text("# Day 2")
-    (vault / "ResumeArchive").mkdir()
-    (vault / "ResumeArchive" / "Daily").mkdir()
-    (vault / "ResumeArchive" / "Daily" / "2025-01-01.md").write_text("# Distilled")
-    (vault / "ResumeArchive" / "Daily" / "2025-01-02.md").write_text("# Distilled 2")
+    (vault / "Observations").mkdir()
+    (vault / "Observations" / "scan-blue.md").write_text("# Observations Note")
+    (vault / "Observations" / "scan-gold.md").write_text("# Observations Note 2")
+    (vault / "Observations" / "arc-amber.md").write_text("# Old Observations Note")
+    (vault / "Atlas").mkdir()
+    (vault / "Atlas" / "Mars.md").write_text("# Mars")
+    (vault / "Atlas" / "Venus.md").write_text("# Venus")
+    (vault / "Atlas" / "Moons").mkdir()
+    (vault / "Atlas" / "Moons" / "Europa.md").write_text("# Europa")
+    (vault / "Спектры").mkdir()
+    (vault / "Спектры" / "Visible").mkdir()
+    (vault / "Спектры" / "Visible" / "blå.md").write_text("# Blue spectrum")
+    (vault / "Спектры" / "Visible" / "röd.md").write_text("# Red spectrum")
+    (vault / "Constellations").mkdir()
+    (vault / "Constellations" / "Observations").mkdir()
+    (vault / "Constellations" / "Observations" / "arc-east.md").write_text("# Orion")
+    (vault / "Constellations" / "Observations" / "arc-west.md").write_text("# Orion 2")
     (vault / ".hidden").mkdir()
     (vault / ".hidden" / "secret.md").write_text("Hidden content")
     (vault / "not-markdown.txt").write_text("Not markdown")
@@ -51,20 +51,20 @@ def test_ls_root(service: VaultService) -> None:
     """Test listing root directory."""
     items = service.ls("")
     assert len(items) == 5
-    assert {"type": "dir", "name": "Daily", "path": "Daily"} in items
+    assert {"type": "dir", "name": "Observations", "path": "Observations"} in items
     assert {"type": "file", "name": "note.md", "path": "note.md"} in items
-    assert {"type": "dir", "name": "Projects", "path": "Projects"} in items
-    assert {"type": "dir", "name": "CafeNotes", "path": "CafeNotes"} in items
-    assert {"type": "dir", "name": "ResumeArchive", "path": "ResumeArchive"} in items
+    assert {"type": "dir", "name": "Atlas", "path": "Atlas"} in items
+    assert {"type": "dir", "name": "Спектры", "path": "Спектры"} in items
+    assert {"type": "dir", "name": "Constellations", "path": "Constellations"} in items
 
 
 def test_ls_subdirectory(service: VaultService) -> None:
     """Test listing subdirectory."""
-    items = service.ls("Daily")
+    items = service.ls("Observations")
     assert [i["path"] for i in items] == [
-        "Daily/2025-12-31.md",
-        "Daily/2026-01-17.md",
-        "Daily/2026-01-18.md",
+        "Observations/arc-amber.md",
+        "Observations/scan-blue.md",
+        "Observations/scan-gold.md",
     ]
 
 
@@ -83,8 +83,8 @@ def test_read_file(service: VaultService) -> None:
 
 def test_read_subdirectory_file(service: VaultService) -> None:
     """Test reading a file in subdirectory."""
-    content = service.read("Daily/2026-01-17.md")
-    assert content == "# Daily Note"
+    content = service.read("Observations/scan-blue.md")
+    assert content == "# Observations Note"
 
 
 def test_read_hidden_path_raises(service: VaultService) -> None:
@@ -107,8 +107,8 @@ def test_write_new_file(service: VaultService, vault_path: Path) -> None:
 
 def test_write_creates_parent_dirs(service: VaultService, vault_path: Path) -> None:
     """Test that writing creates parent directories."""
-    service.write("Projects/idea.md", "# Project Idea")
-    assert (vault_path / "Projects" / "idea.md").read_text() == "# Project Idea"
+    service.write("New sector/Unmapped/Orbit.md", "# Proposed moon")
+    assert (vault_path / "New sector" / "Unmapped" / "Orbit.md").read_text() == "# Proposed moon"
 
 
 def test_write_overwrites_existing(service: VaultService, vault_path: Path) -> None:
@@ -132,7 +132,7 @@ def test_write_non_markdown_raises(service: VaultService) -> None:
 def test_path_traversal_prevented(service: VaultService) -> None:
     """Test that path traversal attacks are prevented."""
     with pytest.raises(ValueError):
-        service.read("../../../../etc/passwd")
+        service.read("../outside-note.md")
 
 
 # ========== Tests for glob() method ==========
@@ -155,20 +155,20 @@ def test_glob_wildcard_pattern(service: VaultService) -> None:
 
 def test_glob_directory_pattern(service: VaultService) -> None:
     """Test glob with directory pattern."""
-    result = service.glob("Daily/*.md")
-    assert "Daily/2026-01-17.md" in result["files"]
-    assert "Daily/2026-01-18.md" in result["files"]
-    assert "Daily/2025-12-31.md" in result["files"]
+    result = service.glob("Observations/*.md")
+    assert "Observations/scan-blue.md" in result["files"]
+    assert "Observations/scan-gold.md" in result["files"]
+    assert "Observations/arc-amber.md" in result["files"]
     assert len(result["files"]) == 3
     assert result["dirs"] == []
 
 
-def test_glob_date_pattern(service: VaultService) -> None:
-    """Test glob with date pattern."""
-    result = service.glob("Daily/2026-*.md")
-    assert "Daily/2026-01-17.md" in result["files"]
-    assert "Daily/2026-01-18.md" in result["files"]
-    assert "Daily/2025-12-31.md" not in result["files"]
+def test_glob_prefix_pattern(service: VaultService) -> None:
+    """Test glob with filename prefix."""
+    result = service.glob("Observations/scan-*.md")
+    assert "Observations/scan-blue.md" in result["files"]
+    assert "Observations/scan-gold.md" in result["files"]
+    assert "Observations/arc-amber.md" not in result["files"]
     assert len(result["files"]) == 2
 
 
@@ -176,46 +176,46 @@ def test_glob_recursive_all_markdown(service: VaultService) -> None:
     """Test recursive glob pattern for all markdown files."""
     result = service.glob("**/*.md")
     assert "note.md" in result["files"]
-    assert "Daily/2026-01-17.md" in result["files"]
-    assert "Projects/project1.md" in result["files"]
-    assert "Projects/SubProject/sub.md" in result["files"]
-    assert "CafeNotes/2025/01-01.md" in result["files"]
+    assert "Observations/scan-blue.md" in result["files"]
+    assert "Atlas/Mars.md" in result["files"]
+    assert "Atlas/Moons/Europa.md" in result["files"]
+    assert "Спектры/Visible/blå.md" in result["files"]
     assert ".hidden/secret.md" not in result["files"]  # Hidden files excluded
     assert "not-markdown.txt" not in result["files"]  # Only .md files
 
 
 def test_glob_recursive_with_base_path(service: VaultService) -> None:
     """Test recursive glob with base path."""
-    result = service.glob("Projects/**/*.md")
-    assert "Projects/project1.md" in result["files"]
-    assert "Projects/project2.md" in result["files"]
-    assert "Projects/SubProject/sub.md" in result["files"]
+    result = service.glob("Atlas/**/*.md")
+    assert "Atlas/Mars.md" in result["files"]
+    assert "Atlas/Venus.md" in result["files"]
+    assert "Atlas/Moons/Europa.md" in result["files"]
     assert "note.md" not in result["files"]  # Should not include root files
     assert len(result["files"]) == 3
 
 
 def test_glob_unicode_paths(service: VaultService) -> None:
     """Test glob with unicode-friendly paths."""
-    result = service.glob("CafeNotes/2025/**/*.md")
-    assert "CafeNotes/2025/01-01.md" in result["files"]
-    assert "CafeNotes/2025/01-02.md" in result["files"]
+    result = service.glob("Спектры/Visible/**/*.md")
+    assert "Спектры/Visible/blå.md" in result["files"]
+    assert "Спектры/Visible/röd.md" in result["files"]
     assert len(result["files"]) == 2
 
 
-def test_glob_unicode_date_pattern(service: VaultService) -> None:
-    """Test glob with unicode directory name and date pattern."""
-    result = service.glob("ResumeArchive/Daily/2025-*.md")
-    assert "ResumeArchive/Daily/2025-01-01.md" in result["files"]
-    assert "ResumeArchive/Daily/2025-01-02.md" in result["files"]
+def test_glob_unicode_prefix_pattern(service: VaultService) -> None:
+    """Test glob with unicode directory name and filename prefix."""
+    result = service.glob("Constellations/Observations/arc-*.md")
+    assert "Constellations/Observations/arc-east.md" in result["files"]
+    assert "Constellations/Observations/arc-west.md" in result["files"]
     assert len(result["files"]) == 2
 
 
 def test_glob_returns_directories(service: VaultService) -> None:
     """Test that glob returns directories when matching."""
-    result = service.glob("Projects/**")
-    assert "Projects" in result["dirs"]
-    assert "Projects/SubProject" in result["dirs"]
-    assert "Projects/project1.md" in result["files"]
+    result = service.glob("Atlas/**")
+    assert "Atlas" in result["dirs"]
+    assert "Atlas/Moons" in result["dirs"]
+    assert "Atlas/Mars.md" in result["files"]
 
 
 def test_glob_excludes_hidden_files(service: VaultService) -> None:
@@ -252,7 +252,7 @@ def test_glob_path_traversal_raises(service: VaultService) -> None:
     with pytest.raises(ValueError, match="pattern must be relative and not escape vault"):
         service.glob("../*.md")
     with pytest.raises(ValueError, match="pattern must be relative and not escape vault"):
-        service.glob("../../etc/passwd")
+        service.glob("../outside-note.md")
 
 
 def test_glob_absolute_path_raises(service: VaultService, vault_path: Path) -> None:
@@ -264,26 +264,26 @@ def test_glob_absolute_path_raises(service: VaultService, vault_path: Path) -> N
 
 def test_glob_sorted_output(service: VaultService) -> None:
     """Test that glob returns sorted results."""
-    result = service.glob("Daily/*.md")
+    result = service.glob("Observations/*.md")
     assert result["files"] == sorted(result["files"])
     assert result["dirs"] == sorted(result["dirs"])
 
 
 def test_glob_recursive_from_root(service: VaultService) -> None:
     """Test recursive glob starting from root."""
-    result = service.glob("**/2025-*.md")
-    assert "Daily/2025-12-31.md" in result["files"]
-    assert "ResumeArchive/Daily/2025-01-01.md" in result["files"]
-    assert "ResumeArchive/Daily/2025-01-02.md" in result["files"]
+    result = service.glob("**/arc-*.md")
+    assert "Observations/arc-amber.md" in result["files"]
+    assert "Constellations/Observations/arc-east.md" in result["files"]
+    assert "Constellations/Observations/arc-west.md" in result["files"]
 
 
 def test_glob_pattern_ending_with_double_star(service: VaultService) -> None:
     """Test glob pattern ending with ** matches everything recursively."""
-    result = service.glob("Projects/**")
-    assert "Projects/project1.md" in result["files"]
-    assert "Projects/project2.md" in result["files"]
-    assert "Projects/SubProject/sub.md" in result["files"]
-    assert "Projects/SubProject" in result["dirs"]
+    result = service.glob("Atlas/**")
+    assert "Atlas/Mars.md" in result["files"]
+    assert "Atlas/Venus.md" in result["files"]
+    assert "Atlas/Moons/Europa.md" in result["files"]
+    assert "Atlas/Moons" in result["dirs"]
 
 
 # ========== Tests for tree() method ==========
@@ -303,8 +303,8 @@ def test_tree_contains_directories(service: VaultService) -> None:
     tree = service.tree()
     children = tree["children"]
     dir_names = [child["name"] for child in children if child["type"] == "dir"]
-    assert "Daily" in dir_names
-    assert "Projects" in dir_names
+    assert "Observations" in dir_names
+    assert "Atlas" in dir_names
 
 
 def test_tree_contains_files(service: VaultService) -> None:
@@ -318,24 +318,24 @@ def test_tree_contains_files(service: VaultService) -> None:
 def test_tree_nested_structure(service: VaultService) -> None:
     """Test that tree has correct nested structure."""
     tree = service.tree()
-    projects_dir = next(child for child in tree["children"] if child["name"] == "Projects")
-    assert projects_dir["type"] == "dir"
-    assert "children" in projects_dir
-    project_files = [child["name"] for child in projects_dir["children"] if child["type"] == "file"]
-    assert "project1.md" in project_files
-    assert "project2.md" in project_files
+    atlas_dir = next(child for child in tree["children"] if child["name"] == "Atlas")
+    assert atlas_dir["type"] == "dir"
+    assert "children" in atlas_dir
+    planet_files = [child["name"] for child in atlas_dir["children"] if child["type"] == "file"]
+    assert "Mars.md" in planet_files
+    assert "Venus.md" in planet_files
 
 
 def test_tree_deeply_nested(service: VaultService) -> None:
     """Test that tree handles deeply nested directories."""
     tree = service.tree()
-    projects_dir = next(child for child in tree["children"] if child["name"] == "Projects")
-    subproject_dir = next(
-        child for child in projects_dir["children"] if child["name"] == "SubProject"
+    atlas_dir = next(child for child in tree["children"] if child["name"] == "Atlas")
+    moons_dir = next(
+        child for child in atlas_dir["children"] if child["name"] == "Moons"
     )
-    assert subproject_dir["type"] == "dir"
-    assert "children" in subproject_dir
-    assert any(child["name"] == "sub.md" for child in subproject_dir["children"])
+    assert moons_dir["type"] == "dir"
+    assert "children" in moons_dir
+    assert any(child["name"] == "Europa.md" for child in moons_dir["children"])
 
 
 def test_tree_excludes_hidden(service: VaultService) -> None:
@@ -386,7 +386,7 @@ def test_tree_unicode_paths(service: VaultService) -> None:
     """Test that tree handles unicode directory names correctly."""
     tree = service.tree()
     children = tree["children"]
-    unicode_dirs = [child for child in children if child["name"] in ["CafeNotes", "ResumeArchive"]]
+    unicode_dirs = [child for child in children if child["name"] in ["Спектры", "Constellations"]]
     assert len(unicode_dirs) >= 1
     for dir_node in unicode_dirs:
         assert dir_node["type"] == "dir"
@@ -429,11 +429,11 @@ def test_search_case_sensitive(service: VaultService) -> None:
 
 def test_search_multiple_files(service: VaultService) -> None:
     """Test that search finds matches in multiple files."""
-    result = service.search("Daily")
+    result = service.search("Observations")
     assert len(result["matches"]) > 0
-    # Should find matches in Daily directory files
+    # Should find matches in Observations directory files
     paths = {match["path"] for match in result["matches"]}
-    assert any("Daily" in path for path in paths)
+    assert any("Observations" in path for path in paths)
 
 
 def test_search_excludes_hidden_files(service: VaultService) -> None:
@@ -497,7 +497,7 @@ def test_search_partial_match(service: VaultService) -> None:
 
 def test_search_unicode_text(service: VaultService) -> None:
     """Test that search works with unicode text."""
-    result = service.search("Distilled")
+    result = service.search("Orion")
     assert isinstance(result["matches"], list)
     assert isinstance(result["total_files"], int)
 

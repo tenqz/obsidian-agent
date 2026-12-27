@@ -24,8 +24,8 @@ class VaultService:
         - Files are limited to `.md`. Directories are always included.
 
         Returns a list of items like:
-        - {"type": "dir", "name": "Daily", "path": "Daily"}
-        - {"type": "file", "name": "note.md", "path": "Daily/note.md"}
+        - {"type": "dir", "name": "Atlas", "path": "Atlas"}
+        - {"type": "file", "name": "note.md", "path": "Atlas/note.md"}
         """
         base, target = self._resolve_inside_vault(path)
         self._ensure_dir(target)
@@ -165,8 +165,8 @@ class VaultService:
         - Results are returned as relative paths from vault root.
 
         Examples:
-        - "Ежедневные/2025/**/*.md" - all markdown files in 2025 subdirectories
-        - "Дистилляция/Daily/2025-*.md" - markdown files matching date pattern
+        - "Atlas/Moons/**/*.md" - markdown files anywhere under Atlas/Moons
+        - "Observations/scan-*.md" - markdown files matching a filename prefix
         - "**/*.md" - all markdown files recursively
 
         Returns:
