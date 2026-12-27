@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import posixpath
+from collections import defaultdict
 from collections.abc import Iterator
 from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any
+
+from app.vault.markdown import WIKILINK, frontmatter, prose
 
 
 class VaultService:
@@ -106,6 +110,63 @@ class VaultService:
                 yield from self._markdown_files(entry)
             elif self._is_markdown(entry) and entry.is_file():
                 yield entry
+
+    def backlinks(self, path: str) -> dict[str, Any]:
+        """Find lines in other notes that link to a given vault-relative Markdown file."""
+        if not path or not path.strip() or not Path(path).parts:
+            raise ValueError("path must be non-empty")
+        base, target = self._resolve_inside_vault(path)
+        if not self._is_markdown(target):
+            target = target.with_name(target.name + ".md")
+            _, target = self._resolve_inside_vault(target.relative_to(base).as_posix())
+        self._ensure_file(target)
+        notes = sorted(self._markdown_files(base))
+        paths: dict[str, list[Path]] = defaultdict(list)
+        names: dict[str, list[Path]] = defaultdict(list)
+        for note in notes:
+            paths[note.relative_to(base).as_posix().casefold()].append(note)
+            names[note.name.casefold()].append(note)
+
+        def linked_note(source: Path, raw: str) -> Path | None:
+            name = raw.partition("|")[0].partition("#")[0].strip()
+            if not name or name.startswith("/") or "\\" in name:
+                return None
+            if not name.casefold().endswith(".md"):
+                name += ".md"
+            source_dir = source.parent.relative_to(base).as_posix()
+            if name.startswith(("./", "../")):
+                candidates = paths.get(posixpath.normpath(posixpath.join(source_dir, name)).casefold(), [])
+            elif "/" in name:
+                candidates = paths.get(name.casefold(), [])
+                if not candidates:
+                    suffix = "/" + name.casefold()
+                    candidates = [
+                        p for p in names.get(name.rsplit("/", 1)[-1].casefold(), [])
+                        if p.relative_to(base).as_posix().casefold().endswith(suffix)
+                    ]
+            else:
+                adjacent = posixpath.normpath(posixpath.join(source_dir, name)).casefold()
+                candidates = paths.get(adjacent) or names.get(name.casefold(), [])
+            return candidates[0] if len(candidates) == 1 else None
+
+        matches: list[dict[str, Any]] = []
+        for source in notes:
+            if source == target:
+                continue
+            try:
+                lines = source.read_text(encoding="utf-8").splitlines()
+            except (UnicodeDecodeError, PermissionError, FileNotFoundError):
+                continue
+            _, start = frontmatter(lines)
+            for number, line in prose(lines, start):
+                if any(linked_note(source, m[1]) == target for m in WIKILINK.finditer(line)):
+                    matches.append({
+                        "path": source.relative_to(base).as_posix(),
+                        "line": number,
+                        "content": lines[number - 1].strip(),
+                    })
+        matches.sort(key=lambda hit: (hit["path"], hit["line"]))
+        return {"path": target.relative_to(base).as_posix(), "matches": matches}
 
     def _ensure_dir(self, path: Path) -> None:
         """Ensure `path` exists and is a directory.

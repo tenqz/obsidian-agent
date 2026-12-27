@@ -141,6 +141,14 @@ def vault_search(query: str, case_sensitive: bool = False) -> dict[str, Any]:
         raise ValueError(_safe_error_message(e)) from None
 
 
+def vault_backlinks(path: str) -> dict[str, Any]:
+    """Find notes that link to the given Markdown note, with matching lines."""
+    try:
+        return _get_vault_service().backlinks(path)
+    except Exception as exc:
+        raise ValueError(_safe_error_message(exc)) from None
+
+
 TOOLS: dict[Callable[..., Any], str] = {
     vault_ls: READ_SCOPE,
     vault_read: READ_SCOPE,
@@ -148,6 +156,7 @@ TOOLS: dict[Callable[..., Any], str] = {
     vault_glob: READ_SCOPE,
     vault_tree: READ_SCOPE,
     vault_search: READ_SCOPE,
+    vault_backlinks: READ_SCOPE,
 }
 
 
