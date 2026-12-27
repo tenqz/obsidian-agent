@@ -1,23 +1,25 @@
 <h1 align="center">Obsidian MCP Server</h1>
 
-Connect an MCP client to an Obsidian vault. Read notes, follow incoming wikilinks, find notes by tag and write Markdown through the same interface.
+Give an external language model access to the Markdown files in an Obsidian vault through MCP. The model can search your notes, read them for context, follow incoming wikilinks and save edits back to the files.
 
 [![Lint](https://github.com/tenqz/obsidian-agent/actions/workflows/lint.yml/badge.svg)](https://github.com/tenqz/obsidian-agent/actions/workflows/lint.yml)
 [![Tests](https://github.com/tenqz/obsidian-agent/actions/workflows/tests.yml/badge.svg)](https://github.com/tenqz/obsidian-agent/actions/workflows/tests.yml)
 [![MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-## Try it with two sample notes
+## Watch an LLM read and edit an Obsidian note
 
-From the repository root, with Python 3.12+ in a virtual environment:
+OpenAI Codex was asked, “What observing window do we have tonight? Add a short observing plan to the note.” The times were only in `Telescope night.md`. Codex found and read the file through this server, worked out a 75-minute window, wrote the plan and read the note back to verify it.
+
+To try it, use Python 3.12+ in a virtual environment and a signed-in [OpenAI Codex CLI](https://developers.openai.com/codex/cli/). Run these commands from the repository root:
 
 ```bash
 python -m pip install .
-python examples/demo.py
+python examples/codex_vault.py
 ```
 
-![The demo discovers the protected MCP resource, authenticates with a temporary issuer and finds a tagged note and a backlink](docs/assets/demo.gif)
+![A real Codex session reads Telescope night.md via MCP, finds the 20:45–22:00 window, and saves an observing plan to the file](docs/assets/codex-vault.gif)
 
-The demo creates its own temporary vault and signing key. An official MCP client calls the actual Streamable HTTP app in process. You can try it offline, before choosing a vault or configuring an identity provider.
+The GIF pairs the recorded model conversation and MCP calls with the Markdown file before and after the write. The example creates a temporary vault, contacts OpenAI through your Codex login, then prints the file from disk. Pass your own question as an argument to `examples/codex_vault.py` to try a different request.
 
 ## Use your own vault
 
@@ -45,6 +47,8 @@ In the MCP client's configuration, replace `/absolute/path/to/vault` with that d
 ```
 
 **ChatGPT and remote MCP clients.** Serve the Streamable HTTP endpoint at your public HTTPS URL ending in `/mcp`. Your OAuth provider signs users in and issues access tokens. The vault server publishes discovery metadata, checks the token and enforces the configured vault owner and scopes. Follow the [OpenAI connection and migration guide](docs/openai-auth.md) to register your client, set the resource audience and start the server.
+
+To try the authentication flow offline, run `python examples/demo.py` with the same Python environment. [Watch the protocol walkthrough](docs/assets/demo.gif).
 
 ## Tools
 
