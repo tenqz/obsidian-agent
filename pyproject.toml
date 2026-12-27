@@ -2,7 +2,7 @@
 name = "obsidian-agent"
 version = "1.1.0"
 description = "MCP server for Obsidian vault integration with any LLM"
-authors = ["Oleg Patsay <smmartbiz@gmail.com>"]
+authors = ["Oleg Patsay <opatsay@gmail.com>"]
 license = "MIT"
 readme = "README.md"
 packages = [{ include = "app" }]
