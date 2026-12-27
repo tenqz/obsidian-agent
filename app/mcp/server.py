@@ -1,37 +1,28 @@
-"""MCP (Model Context Protocol) stdio server for the Obsidian Vault Agent.
-
-This server exposes a minimal set of tools for interacting with a mounted vault
-via the existing `VaultService`, without going through the HTTP API.
-"""
+"""Serve an Obsidian vault over local stdio or authenticated Streamable HTTP."""
 
 import os
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import uvicorn
+from mcp import types
+from mcp.server.auth.middleware.auth_context import AuthContextMiddleware, get_access_token
+from mcp.server.auth.middleware.bearer_auth import BearerAuthBackend, RequireAuthMiddleware
+from mcp.server.auth.provider import TokenVerifier
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
+from pydantic import AnyHttpUrl
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
-from starlette.routing import Mount
+from starlette.middleware.authentication import AuthenticationMiddleware
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from starlette.routing import Route
 
-from app.mcp.oauth import (
-    OAuthMiddleware,
-    OAuthStore,
-    create_authorization_endpoint,
-    create_authorization_server_metadata_endpoint,
-    create_dynamic_client_registration_endpoint,
-    create_protected_resource_metadata_endpoint,
-    create_token_endpoint,
-)
+from app.mcp.oauth import READ_SCOPE, WRITE_SCOPE, OAuthConfig, VaultTokenVerifier
 from app.vault.service import VaultService
-
-# NOTE: For Cloudflare Quick Tunnel the public hostname changes often, which
-# clashes with DNS rebinding protection allowlists. We'll disable it for now.
-mcp = FastMCP(
-    name="ObsidianVaultAgent",
-    transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
-)
 
 
 def _get_vault_service() -> VaultService:
@@ -54,7 +45,6 @@ def _safe_error_message(exc: Exception) -> str:
     return "unexpected error"
 
 
-@mcp.tool()
 def vault_ls(path: str) -> dict[str, Any]:
     """List directories and markdown files inside the vault.
 
@@ -68,7 +58,6 @@ def vault_ls(path: str) -> dict[str, Any]:
         raise ValueError(_safe_error_message(e)) from None
 
 
-@mcp.tool()
 def vault_read(path: str) -> dict[str, str]:
     """Read a markdown file inside the vault and return its content."""
     svc = _get_vault_service()
@@ -78,7 +67,6 @@ def vault_read(path: str) -> dict[str, str]:
         raise ValueError(_safe_error_message(e)) from None
 
 
-@mcp.tool()
 def vault_write(path: str, content: str) -> dict[str, bool]:
     """Create or overwrite a markdown file inside the vault."""
     svc = _get_vault_service()
@@ -89,7 +77,6 @@ def vault_write(path: str, content: str) -> dict[str, bool]:
         raise ValueError(_safe_error_message(e)) from None
 
 
-@mcp.tool()
 def vault_glob(pattern: str) -> dict[str, list[str]]:
     """Find markdown files and directories matching a glob pattern.
 
@@ -98,8 +85,6 @@ def vault_glob(pattern: str) -> dict[str, list[str]]:
 
     Args:
         pattern: Glob pattern relative to vault root. Supports:
-            - "Ежедневные/2025/**/*.md" - recursive search
-            - "Дистилляция/Daily/2025-*.md" - date pattern matching
             - "**/*.md" - all markdown files recursively
 
     Returns:
@@ -112,7 +97,6 @@ def vault_glob(pattern: str) -> dict[str, list[str]]:
         raise ValueError(_safe_error_message(e)) from None
 
 
-@mcp.tool()
 def vault_tree() -> dict[str, Any]:
     """Get the complete directory tree structure of the vault.
 
@@ -133,7 +117,6 @@ def vault_tree() -> dict[str, Any]:
         raise ValueError(_safe_error_message(e)) from None
 
 
-@mcp.tool()
 def vault_search(query: str, case_sensitive: bool = False) -> dict[str, Any]:
     """Search for text in all markdown files within the vault.
 
@@ -158,83 +141,111 @@ def vault_search(query: str, case_sensitive: bool = False) -> dict[str, Any]:
         raise ValueError(_safe_error_message(e)) from None
 
 
-if __name__ == "__main__":
-    import sys
+TOOLS: dict[Callable[..., Any], str] = {
+    vault_ls: READ_SCOPE,
+    vault_read: READ_SCOPE,
+    vault_write: WRITE_SCOPE,
+    vault_glob: READ_SCOPE,
+    vault_tree: READ_SCOPE,
+    vault_search: READ_SCOPE,
+}
 
-    # Check environment variable to determine transport mode
-    transport_mode = os.getenv("MCP_TRANSPORT", "sse")
 
-    if transport_mode == "stdio":
-        # stdio mode for direct MCP client connection
+def register_tools(server: FastMCP, config: OAuthConfig | None = None) -> None:
+    for tool, scope in TOOLS.items():
+        server.add_tool(
+            tool,
+            annotations=types.ToolAnnotations(
+                readOnlyHint=scope == READ_SCOPE,
+                destructiveHint=scope == WRITE_SCOPE,
+                openWorldHint=False,
+            ),
+            meta={"securitySchemes": [{"type": "oauth2", "scopes": [scope]}]} if config else None,
+        )
+
+
+class RemoteVaultMCP(FastMCP):
+    """Challenge the client before dispatch so scope errors retain MCP result metadata."""
+
+    def __init__(self, config: OAuthConfig):
+        authority = urlsplit(config.resource_url).netloc
+        super().__init__(
+            "ObsidianVaultAgent",
+            stateless_http=True,
+            json_response=True,
+            transport_security=TransportSecuritySettings(
+                enable_dns_rebinding_protection=True,
+                allowed_hosts=[authority],
+                allowed_origins=[f"https://{authority}"],
+            ),
+        )
+        self.config = config
+        self.scopes = {tool.__name__: scope for tool, scope in TOOLS.items()}
+
+    async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+        scope = self.scopes[name]
+        token = get_access_token()
+        if token is None or scope not in token.scopes:
+            challenge = (
+                f'Bearer resource_metadata="{self.config.metadata_url}", scope="{scope}", '
+                f'error="insufficient_scope", error_description="This tool requires {scope}."'
+            )
+            return types.CallToolResult(
+                isError=True,
+                content=[types.TextContent(type="text", text=f"This tool requires {scope}.")],
+                _meta={"mcp/www_authenticate": [challenge]},
+            )
+        return await super().call_tool(name, arguments)
+
+
+def create_http_app(config: OAuthConfig, verifier: TokenVerifier | None = None) -> Starlette:
+    server = RemoteVaultMCP(config)
+    register_tools(server, config)
+    transport = server.streamable_http_app()
+
+    async def resource_metadata(request: Request) -> JSONResponse:
+        return JSONResponse(
+            {
+                "resource": config.resource_url,
+                "authorization_servers": [config.issuer_url],
+                "scopes_supported": [READ_SCOPE, WRITE_SCOPE],
+                "bearer_methods_supported": ["header"],
+            }
+        )
+
+    protected = RequireAuthMiddleware(transport, [], AnyHttpUrl(config.metadata_url))
+    return Starlette(
+        routes=[
+            Route(urlsplit(config.metadata_url).path, resource_metadata),
+            Route("/mcp", protected),
+        ],
+        middleware=[
+            Middleware(
+                AuthenticationMiddleware,
+                backend=BearerAuthBackend(verifier or VaultTokenVerifier(config)),
+            ),
+            Middleware(AuthContextMiddleware),
+        ],
+        lifespan=transport.router.lifespan_context,
+    )
+
+
+mcp = FastMCP("ObsidianVaultAgent")
+register_tools(mcp)
+
+
+def main() -> None:
+    transport = os.getenv("MCP_TRANSPORT", "streamable-http")
+    if transport == "stdio":
         mcp.run(transport="stdio")
-    else:
-        # SSE mode for network access (default for Docker)
-        host = os.getenv("MCP_HOST", "0.0.0.0")
-        port = int(os.getenv("MCP_PORT", "8001"))
-        use_oauth = os.getenv("MCP_OAUTH_ENABLED", "false").lower() == "true"
-
-        # Create SSE app
-        mcp_app = mcp.sse_app()
-
-        if use_oauth:
-            # ChatGPT MCP OAuth 2.1 with PKCE
-            issuer = os.getenv("MCP_OAUTH_ISSUER", f"http://localhost:{port}")
-            static_client_id = os.getenv("MCP_OAUTH_CLIENT_ID")
-            static_client_secret = os.getenv("MCP_OAUTH_CLIENT_SECRET")
-
-            print("OAuth 2.1 (Authorization Code + PKCE) for ChatGPT MCP", file=sys.stderr, flush=True)
-
-            oauth_store = OAuthStore(
-                allow_any_client=False,
-                static_client_id=static_client_id,
-                static_client_secret=static_client_secret,
-            )
-
-            # Resource URI for protected resource metadata
-            resource_uri = issuer
-            metadata_uri = f"{issuer}/.well-known/oauth-protected-resource"
-
-            # Create main app with OAuth endpoints
-            app = Starlette(
-                routes=[
-                    # Protected Resource Metadata (RFC 9728)
-                    create_protected_resource_metadata_endpoint(resource_uri, issuer),
-                    # Authorization Server Metadata (RFC 8414)
-                    create_authorization_server_metadata_endpoint(issuer),
-                    # Dynamic Client Registration (RFC 7591)
-                    create_dynamic_client_registration_endpoint(oauth_store),
-                    # Authorization endpoint (OAuth 2.1)
-                    create_authorization_endpoint(oauth_store),
-                    # Token endpoint
-                    create_token_endpoint(oauth_store),
-                    # MCP SSE endpoint
-                    Mount("/", app=mcp_app),
-                ],
-                middleware=[
-                    Middleware(
-                        OAuthMiddleware,
-                        oauth_store=oauth_store,
-                        protected_paths=["/sse", "/messages"],
-                        resource_uri=resource_uri,
-                        metadata_uri=metadata_uri,
-                    )
-                ],
-            )
-
-            print(f"OAuth issuer: {issuer}", file=sys.stderr, flush=True)
-            print(f"Protected Resource: {metadata_uri}", file=sys.stderr, flush=True)
-            print(f"Authorization Server: {issuer}/.well-known/oauth-authorization-server", file=sys.stderr, flush=True)
-            print("Endpoints: /oauth/authorize, /oauth/token, /oauth/register", file=sys.stderr, flush=True)
-        else:
-            # No authentication mode
-            app = mcp_app
-            print(
-                "WARNING: OAuth is disabled - SSE server running without authentication",
-                file=sys.stderr,
-                flush=True,
-            )
-
-        print(f"Starting MCP SSE server on {host}:{port}", file=sys.stderr, flush=True)
-        uvicorn.run(app, host=host, port=port, log_level="info")
+        return
+    if transport != "streamable-http":
+        raise SystemExit("Set MCP_TRANSPORT to stdio or streamable-http. See docs/openai-auth.md.")
+    app = create_http_app(OAuthConfig.from_env())
+    uvicorn.run(
+        app, host=os.getenv("MCP_HOST", "127.0.0.1"), port=int(os.getenv("MCP_PORT", "8001"))
+    )
 
 
+if __name__ == "__main__":
+    main()

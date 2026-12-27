@@ -28,8 +28,10 @@ Issues = "https://github.com/tenqz/obsidian-agent/issues"
 
 [tool.poetry.dependencies]
 python = "^3.12"
-mcp = "^1.0.0"
-uvicorn = "^0.27.0"
+mcp = ">=1.30.0,<2"
+uvicorn = ">=0.31,<1"
+pyjwt = {version = ">=2.10.1,<3", extras = ["crypto"]}
+httpx = ">=0.27.1,<1"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.0.0"
