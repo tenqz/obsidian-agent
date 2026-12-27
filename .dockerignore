@@ -1,0 +1,9 @@
+# Send only the files needed for the server image.
+**
+!Dockerfile
+!pyproject.toml
+!README.md
+!LICENSE
+!app/
+!app/**/
+!app/**/*.py

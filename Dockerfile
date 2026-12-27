@@ -18,8 +18,9 @@ COPY pyproject.toml ./
 # Install dependencies only (no dev dependencies for production)
 RUN poetry install --no-root --no-dev --no-interaction
 
-# Copy application code
-COPY . .
+# Copy the server and its package metadata.
+COPY app/ ./app/
+COPY README.md LICENSE ./
 
 # Install the project
 RUN poetry install --only-root --no-interaction
