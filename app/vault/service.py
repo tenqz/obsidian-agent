@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
-from itertools import chain
+from collections.abc import Iterator
+from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any
 
@@ -42,11 +42,7 @@ class VaultService:
         if not path or not path.strip():
             raise ValueError("path must be non-empty")
 
-        relative = Path(path)
-        if any(self._is_hidden(part) for part in relative.parts):
-            raise ValueError("hidden paths are not allowed")
-
-        base, target = self._resolve_inside_vault(path)
+        _, target = self._resolve_inside_vault(path)
         self._ensure_file(target)
 
         if not self._is_markdown(target):
@@ -67,11 +63,7 @@ class VaultService:
         if not path or not path.strip():
             raise ValueError("path must be non-empty")
 
-        relative = Path(path)
-        if any(self._is_hidden(part) for part in relative.parts):
-            raise ValueError("hidden paths are not allowed")
-
-        base, target = self._resolve_inside_vault(path)
+        _, target = self._resolve_inside_vault(path)
 
         if not self._is_markdown(target):
             raise ValueError("only .md files are allowed")
@@ -81,40 +73,39 @@ class VaultService:
 
         target.parent.mkdir(parents=True, exist_ok=True)
 
-        # Ensure parent directory stays inside the vault root.
-        if target.parent != base and base not in target.parent.parents:
-            raise ValueError("path escapes vault root")
-
         target.write_text(content, encoding="utf-8")
 
     def _resolve_inside_vault(self, path: str) -> tuple[Path, Path]:
-        """Resolve a user-supplied relative path inside the vault.
-
-        This helper intentionally does NOT call `resolve()` on the target path.
-        Calling `resolve()` would dereference symlinks / normalize `..` which can
-        change the meaning of the path and potentially allow escaping the vault.
-
-        Returns:
-            (base, target) where:
-            - base is an absolute resolved vault root.
-            - target is the joined path (base / path), kept as-is.
-
-        Raises:
-            ValueError: if `path` is absolute or would escape the vault root.
-        """
-        if Path(path).is_absolute():
+        """Return a visible path inside the vault without following links."""
+        relative = Path(path)
+        if relative.anchor:
             raise ValueError("path must be relative")
+        if ".." in relative.parts:
+            raise ValueError("path escapes vault root")
+        if any(self._is_hidden(part) for part in relative.parts):
+            raise ValueError("hidden paths are not allowed")
 
         base = Path(self.vault_path).resolve()
-        target = base / path
-
-        # Проверка на выход за пределы vault
-        try:
-            target.relative_to(base)
-        except ValueError as e:
-            raise ValueError("path escapes vault root") from e
-
+        target = base
+        for part in relative.parts:
+            target = target / part
+            if target.is_symlink() or target.is_junction():
+                raise ValueError("symbolic links are not allowed")
+        if not target.resolve().is_relative_to(base):
+            raise ValueError("path escapes vault root")
         return base, target
+
+    def _entries(self, directory: Path) -> Iterator[Path]:
+        for entry in directory.iterdir():
+            if not (self._is_hidden(entry.name) or entry.is_symlink() or entry.is_junction()):
+                yield entry
+
+    def _markdown_files(self, directory: Path) -> Iterator[Path]:
+        for entry in self._entries(directory):
+            if entry.is_dir():
+                yield from self._markdown_files(entry)
+            elif self._is_markdown(entry) and entry.is_file():
+                yield entry
 
     def _ensure_dir(self, path: Path) -> None:
         """Ensure `path` exists and is a directory.
@@ -178,7 +169,7 @@ class VaultService:
         pattern_path = Path(pattern)
 
         # Check that pattern doesn't escape the vault.
-        if pattern_path.is_absolute() or ".." in pattern_path.parts:
+        if pattern_path.anchor or ".." in pattern_path.parts:
             raise ValueError("pattern must be relative and not escape vault")
 
         # Check that pattern doesn't contain hidden path components.
@@ -188,60 +179,38 @@ class VaultService:
 
         base = Path(self.vault_path).resolve()
 
-        # Perform glob search from vault root
-        files: list[str] = []
-        dirs: list[str] = []
-        matches: Iterable[Path]
+        def visit(directory: Path, parts: tuple[str, ...]) -> Iterator[Path]:
+            if not parts:
+                yield directory
+                return
+            component, *tail = parts
+            rest = tuple(tail)
+            if component == "**":
+                yield from visit(directory, rest)
+                for entry in self._entries(directory):
+                    if entry.is_dir():
+                        yield from visit(entry, parts)
+                    elif not rest:
+                        yield entry
+                return
+            for entry in self._entries(directory):
+                if fnmatch(entry.name, component):
+                    if not rest:
+                        yield entry
+                    elif entry.is_dir():
+                        yield from visit(entry, rest)
 
-        # For recursive patterns (**), split into base path and suffix pattern
-        if "**" in pattern:
-            # Split pattern at first **
-            parts = pattern.split("**", 1)
-            base_pattern = parts[0].rstrip("/")
-            suffix_pattern = parts[1].lstrip("/") if len(parts) > 1 else ""
-
-            if base_pattern:
-                # Resolve base path and ensure it's inside vault
-                _, base_dir = self._resolve_inside_vault(base_pattern)
-
-                # Use rglob with suffix pattern
-                if suffix_pattern:
-                    matches = base_dir.rglob(suffix_pattern)
-                else:
-                    # Pattern ends with **, match everything recursively
-                    matches = chain([base_dir], base_dir.rglob("*"))
-            else:
-                # Pattern starts with **, search from vault root
-                matches = base.rglob(suffix_pattern if suffix_pattern else "*")
-        else:
-            # Non-recursive pattern, use regular glob
-            matches = base.glob(pattern)
-
-        for match in matches:
-            # Ensure result is inside vault (safety check)
-            try:
-                relative_path = match.relative_to(base)
-            except ValueError:
-                # Skip if outside vault (shouldn't happen with proper pattern, but safety check)
+        files: set[str] = set()
+        dirs: set[str] = set()
+        for entry in visit(base, pattern_path.parts):
+            if entry == base:
                 continue
-
-            # Skip hidden entries
-            if any(self._is_hidden(part) for part in relative_path.parts):
-                continue
-
-            # Convert to POSIX-style relative path
-            posix_path = relative_path.as_posix()
-
-            if match.is_file() and self._is_markdown(match):
-                files.append(posix_path)
-            elif match.is_dir():
-                dirs.append(posix_path)
-
-        # Sort for stable output
-        return {
-            "files": sorted(files),
-            "dirs": sorted(dirs),
-        }
+            path = entry.relative_to(base).as_posix()
+            if entry.is_dir():
+                dirs.add(path)
+            elif self._is_markdown(entry) and entry.is_file():
+                files.add(path)
+        return {"files": sorted(files), "dirs": sorted(dirs)}
 
     def _list_dir(self, *, base: Path, target: Path) -> list[dict[str, str]]:
         """List non-hidden subdirectories and markdown files in `target`.
@@ -252,11 +221,7 @@ class VaultService:
         """
         items: list[dict[str, str]] = []
 
-        for entry in sorted(target.iterdir(), key=lambda p: p.name.lower()):
-            name = entry.name
-            if self._is_hidden(name):
-                continue
-
+        for entry in sorted(self._entries(target), key=lambda p: p.name.lower()):
             if entry.is_dir():
                 items.append(self._to_item(base, entry, "dir"))
                 continue
@@ -296,12 +261,9 @@ class VaultService:
         children: list[dict[str, Any]] = []
 
         # Get all entries in current directory
-        entries = sorted(current.iterdir(), key=lambda p: p.name.lower())
+        entries = sorted(self._entries(current), key=lambda p: p.name.lower())
 
         for entry in entries:
-            # Skip hidden entries
-            if self._is_hidden(entry.name):
-                continue
 
             # Calculate relative path for this entry
             entry_relative = entry.relative_to(base).as_posix()
@@ -357,11 +319,8 @@ class VaultService:
         processed_files = 0
 
         # Recursively find all markdown files
-        for file_path in base.rglob("*.md"):
-            # Skip hidden files
+        for file_path in self._markdown_files(base):
             relative_path = file_path.relative_to(base)
-            if any(self._is_hidden(part) for part in relative_path.parts):
-                continue
 
             try:
                 # Read file content
